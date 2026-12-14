@@ -42,7 +42,7 @@ a{color:black;font-size:12px}
 <p>by Noah Berrie</p>
 <div class="player">
 <button id="toggle" aria-label="Play excerpt"></button>
-<div class="info"><p id="name">Side A excerpt (7:06–12:06)</p>
+<div class="info"><p id="name">Side A excerpt (6:51–11:51)</p>
 <div class="transport"><input type="range" id="seek" min="0" max="300" step="0.1" value="0" aria-label="Playback position"><span id="clock">0:00 / 5:00</span></div>
 </div></div>
 <div id="tracks" aria-label="Track selection">
@@ -63,7 +63,7 @@ async function record(p,attempt=0){const id=p.playId;try{const r=await fetch(API
 const sides=['A','B'].map(side=>({side,audio:new Audio(),counted:false,playId:crypto.randomUUID()}));
 const players=sides;
 const tracks=[
- {p:sides[0],name:'Side A excerpt (7:06–12:06)',offset:426,len:300},
+ {p:sides[0],name:'Side A excerpt (6:51–11:51)',offset:411,len:300},
  {p:sides[0],name:'Side A (full)',offset:0,len:726},
  {p:sides[1],name:'Side B (full)',offset:0,len:800}
 ];
@@ -136,14 +136,27 @@ seek.oninput=()=>{position=Number(seek.value);cue();paint()};
 for(const p of sides){
  const a=p.audio;
  a.onloadedmetadata=()=>{if(p===tracks[current].p)cue()};
- a.ontimeupdate=()=>{
+ let cutoff;
+ function syncPosition(){
+  clearTimeout(cutoff);
   const t=tracks[current];
   if(p!==t.p||a.readyState===0||a.seeking||a.currentTime<t.offset)return;
-  position=Math.min(t.len,a.currentTime-t.offset);paint();
- };
+  position=Math.min(t.len,a.currentTime-t.offset);
+  if(t.offset && !a.paused){
+   const remaining=t.len-position;
+   if(remaining<=0){
+    a.pause();
+    p.counted=false;p.playId=crypto.randomUUID();
+   }else if(remaining<1 && a.playbackRate>0){
+    cutoff=setTimeout(syncPosition,Math.max(10,remaining*1000/a.playbackRate));
+   }
+  }
+  paint();
+ }
+ a.ontimeupdate=a.onseeked=a.onratechange=syncPosition;
  a.onplay=()=>{sides.forEach(other=>{if(other!==p)other.audio.pause()});paint()};
- a.onpause=paint;
- a.onplaying=()=>{status.textContent='';if(!p.counted){p.counted=true;record(p)}paint()};
+ a.onpause=()=>{clearTimeout(cutoff);paint()};
+ a.onplaying=()=>{status.textContent='';if(!p.counted){p.counted=true;record(p)}syncPosition();paint()};
  a.onended=()=>{if(tracks[current].p===p){position=tracks[current].len;paint()}p.counted=false;p.playId=crypto.randomUUID()};
  a.onerror=()=>{if(p===tracks[current].p){until=0;status.textContent='Could not load audio. Press play to retry.'}};
 }
